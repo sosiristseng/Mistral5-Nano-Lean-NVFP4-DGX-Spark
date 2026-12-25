@@ -6,6 +6,8 @@ Weights: [sojufx/NemoChonk-Nano-95B-A7B-Lean-NVFP4](https://huggingface.co/sojuf
 
 **The shorter thinking comes from [detectivevoke's Mistral-5-Nano-Concise](https://huggingface.co/detectivevoke/Mistral-5-Nano-Concise).** They did the training. I blended it in at 75% strength, put it into my NVFP4 build and made it fast on the Spark.
 
+> **Update, 25 December 2026: please pull and run `./build.sh` again.** The first version had a bug that slightly garbled long prompts, and this one fixes it. It also reads prompts about 9% faster. The weights haven't changed, so there's nothing to download again. [Details](#prompt-reading)
+
 ## Less thinking
 
 Same questions at temperature 0 with `reasoning_effort: high`, one run each on my Spark (original on 23 December 2026, Lean on 25 December):
@@ -40,6 +42,22 @@ Decode tok/s on one DGX Spark, 512 output tokens, temperature 0:
 
 One run on 25 December 2026 ([raw](results/bench-20261225.jsonl)). Medians from runs the night before were 89.1 / 90.5 and 209.6 / 200.7. For one user, the first token arrives in about 0.16 s on a short prompt.
 
+### Prompt reading
+
+Cold prompts, one user, medians of 3:
+
+| Prompt | First version | Now |
+| --- | ---: | ---: |
+| ~19K tokens | 4,679 tok/s | **5,088 tok/s** |
+| ~35K tokens | 4,648 tok/s | **5,002 tok/s** |
+
+Decode speed didn't change: 89.6 / 90.0 for one user and 205.5 / 200.1 for 4 users, medians of 3 ([raw](results/bench-prompt-reading-20261225.jsonl)).
+
+- **The bug.** With `TOPK=adaptive`, some tokens use fewer than 10 experts. My patch pointed each unused slot at the token's top expert with weight zero, which should have added nothing. When I compared the outputs, it had changed up to about 4% of a prompt's tokens in some layers. Unused slots are now left out completely. In the layers I checked, the new output is as close or closer to my more exact decode kernel.
+- **Quality.** I found this after the quality tests above, so those ran with the bug. I haven't rerun them.
+- **Faster router.** The fork doesn't recognise the Spark's chip here and picks a slow FP32 routine. Prompts now use the tensor cores.
+- **Less rebuilding.** 14 of the 28 expert layers keep their prompt-ready weights in memory (`KEEP_ROWS=14`). This costs about 2M tokens of chat cache.
+
 The next step of a ~16K-token agent chat, with about 1,200 new tokens, starts in about 0.45 s, because only the new part is read.
 
 ## Install
@@ -65,7 +83,7 @@ I assembled this repo from the setup I run in production. I haven't yet built it
 - **Lean weights.**
 - **Long chats resume properly.** The engine now keeps resume points inside a chat, not only at the end of a prompt (`CHAT_CACHE=1`). The next agent step went from 0.56 s to 0.45 s. Changing the tools or the system prompt still means a full re-read.
 - **A drafter word list that fits Lean.** Lean uses slightly different words, and the old 32K list missed 9% of them. The new one has 49,280. The main model still checks every word, so the output doesn't change.
-- **More free memory.** `MEMORY` is 0.75 instead of 0.83. That still leaves about 4.7M tokens of chat cache.
+- **More free memory.** `MEMORY` is 0.75 instead of 0.83. With `KEEP_ROWS=14`, that leaves about 2.7M tokens of chat cache (4.7M with `KEEP_ROWS=0`).
 
 Everything else is the same engine: my sparse 4-bit expert kernel, an NVFP4 trunk, an 8-bit head with a 2-bit screen, and MTP depth 1. The [first recipe](https://github.com/sojufx/Mistral5-NemoChonk-Nano-NVFP4-DGX-Spark) explains each part, with speed and quality tables.
 
@@ -75,6 +93,7 @@ Everything else is the same engine: my sparse 4-bit expert kernel, an NVFP4 trun
 | --- | --- | --- |
 | `CHAT_CACHE` | `1` | resume points inside long chats, `0` = engine default |
 | `MEMORY` | `0.75` | share of the Spark's memory for the engine |
+| `KEEP_ROWS` | `14` | expert layers (0–28) kept ready for prompts; `0` = about 2M more tokens of chat cache, about 5% slower prompts |
 | `CONTEXT` | `1048576` | longest prompt plus answer |
 | `SEQS` | `4` | users at the same time |
 | `DRAFT_VOCAB` | `1` | 49K-word drafter list, `0` = full vocabulary |
