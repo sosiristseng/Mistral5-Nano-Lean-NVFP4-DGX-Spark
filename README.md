@@ -8,7 +8,7 @@ Weights: [sojufx/NemoChonk-Nano-95B-A7B-Lean-NVFP4](https://huggingface.co/sojuf
 
 ## Less thinking
 
-Same questions, same server settings (temperature 0, `reasoning_effort: high`), one run each:
+Same questions at temperature 0 with `reasoning_effort: high`, one run each on my Spark (original on 23 December 2026, Lean on 25 December):
 
 | | Original | Lean | Tokens used |
 | --- | ---: | ---: | ---: |
