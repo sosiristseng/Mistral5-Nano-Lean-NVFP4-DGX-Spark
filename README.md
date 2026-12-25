@@ -16,6 +16,8 @@ Same questions at temperature 0 with `reasoning_effort: high`, one run each on m
 | GSM8K (60 maths questions) | 59 right, 16,027 tokens | 59 right, 6,687 tokens | **−58%** |
 | Tool calls (64) | not run | 64 right, 2,073 tokens | |
 
+**Don't be fooled by the tok/s number.** Lean writes at about the same tok/s as the original, but it needs about 58% fewer tokens to finish. In these tests that works out to **answers about 2.4 times sooner** (writing time only, worked out from the token counts; reading the prompt takes the same time).
+
 **The trade-off:** Lean got 3 fewer coding tasks right. That could be chance on a test this size, but it could also be a small real loss on hard code. If you need every last bit of accuracy, use the original. Raw results: [`results/thinking-20261225.jsonl`](results/thinking-20261225.jsonl).
 
 **Why 75% and not 100%?** At full strength it thinks even less, but it got careless on longer coding jobs. On my 9 multi-step coding jobs with hidden checks, two runs each:
