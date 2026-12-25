@@ -6,7 +6,7 @@ Weights: [sojufx/NemoChonk-Nano-95B-A7B-Lean-NVFP4](https://huggingface.co/sojuf
 
 **The shorter thinking comes from [detectivevoke's Mistral-5-Nano-Concise](https://huggingface.co/detectivevoke/Mistral-5-Nano-Concise).** They did the training. I blended it in at 75% strength, put it into my NVFP4 build and made it fast on the Spark.
 
-> **Update, 25 December 2026: please pull and run `./build.sh` again.** The first version had a bug that slightly garbled long prompts, and this one fixes it. It also reads prompts about 9% faster. The weights haven't changed, so there's nothing to download again. [Details](#prompt-reading)
+> **Update, 25 December 2026: please pull and run `./build.sh` again.** The first version had a bug that slightly garbled prompts, and this one fixes it. It also reads prompts about 9% faster. The weights haven't changed, so there's nothing to download again. [Details](#prompt-reading)
 
 ## Less thinking
 
