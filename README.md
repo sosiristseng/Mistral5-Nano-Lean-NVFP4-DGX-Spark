@@ -1,4 +1,4 @@
-# Mistral 5 Nano Lean on One DGX Spark: ~60% fewer tokens, ~89 tok/s single, ~207 tok/s at 4
+# Mistral 5 Nano Lean on One DGX Spark: ~60% fewer tokens, ~95 tok/s single, ~214 tok/s at 4
 
 Mistral 5 Nano is a strong model that thinks for a long time before it answers. **Mistral 5 Nano Lean gives the same kind of answers with much less thinking**, so jobs finish sooner at the same tok/s. This is the recipe I run every day on one NVIDIA DGX Spark (GB10), with the full 1M-token context, vision, tool calling and 4 users.
 
@@ -6,7 +6,7 @@ Weights: [sojufx/NemoChonk-Nano-95B-A7B-Lean-NVFP4](https://huggingface.co/sojuf
 
 **The shorter thinking comes from [detectivevoke's Mistral-5-Nano-Concise](https://huggingface.co/detectivevoke/Mistral-5-Nano-Concise).** They did the training. I blended it in at 75% strength, put it into my NVFP4 build and made it fast on the Spark.
 
-> **Update, 25 December 2026: please pull and run `./build.sh` again.** The first version had a bug that slightly garbled prompts, and this one fixes it. It also reads prompts about 9% faster. The weights haven't changed, so there's nothing to download again. [Details](#prompt-reading)
+> **Update, 25 December 2026: please pull and run `./build.sh` again.** Two bugs are fixed: one slightly garbled prompts ([details](#prompt-reading)), and one made the drafter guess worse ([details](#drafter-fix)). It now writes about 3–5% faster and reads prompts about 9% faster. The weights haven't changed, so there's nothing to download again.
 
 ## Less thinking
 
@@ -37,10 +37,10 @@ Decode tok/s on one DGX Spark, 512 output tokens, temperature 0:
 
 | | Code | Prose |
 | --- | ---: | ---: |
-| One user | 88.1 | 89.2 |
-| 4 users, total | 209.3 | 205.1 |
+| One user | **95.8** | **93.9** |
+| 4 users, total | **213.7** | **213.9** |
 
-One run on 25 December 2026 ([raw](results/bench-20261225.jsonl)). Medians from runs the night before were 89.1 / 90.5 and 209.6 / 200.7. For one user, the first token arrives in about 0.16 s on a short prompt.
+Medians of 3 runs on 25 December 2026, with both fixes ([raw](results/bench-drafter-fix-20261225.jsonl)). For one user, the first token arrives in about 0.16 s on a short prompt.
 
 ### Prompt reading
 
@@ -51,12 +51,26 @@ Cold prompts, one user, medians of 3:
 | ~19K tokens | 4,679 tok/s | **5,088 tok/s** |
 | ~35K tokens | 4,648 tok/s | **5,002 tok/s** |
 
-Decode speed didn't change: 89.6 / 90.0 for one user and 205.5 / 200.1 for 4 users, medians of 3 ([raw](results/bench-prompt-reading-20261225.jsonl)).
+The prompt changes left decode speed the same: 89.6 / 90.0 for one user and 205.5 / 200.1 for 4 users, medians of 3 ([raw](results/bench-prompt-reading-20261225.jsonl)).
 
 - **The bug.** With `TOPK=adaptive`, some tokens use fewer than 10 experts. My patch pointed each unused slot at the token's top expert with weight zero, which should have added nothing. When I compared the outputs, it had changed up to about 4% of a prompt's tokens in some layers. Unused slots are now left out completely. In the layers I checked, the new output is as close or closer to my more exact decode kernel.
 - **Quality.** I reran the same tests after the fix: coding went from 156 to 160 of 164, and maths and tool calls stayed the same. That's one run each, so part of it could be luck.
 - **Faster router.** The fork doesn't recognise the Spark's chip here and picks a slow FP32 routine. Prompts now use the tensor cores.
 - **Less rebuilding.** 14 of the 28 expert layers keep their prompt-ready weights in memory (`KEEP_ROWS=14`). This costs about 2M tokens of chat cache.
+
+### Drafter fix
+
+The built-in drafter guesses the next token and the main model checks it. In Mistral's vLLM fork, the drafter saves a value for its experts, and the next line overwrites it before it's used. The experts then work from the wrong numbers, and the drafter guesses worse. The main model still checks every guess, so this cost speed, not quality.
+
+| Same evening, same Spark | Before (2 runs) | After (median of 3) |
+| --- | ---: | ---: |
+| Guesses that were right | 61.0% | **67.1%** |
+| One user, code | 95.9, 90.0 | **95.8** |
+| One user, prose | 90.5, 91.9 | **93.9** |
+| 4 users, code | 203.6, 206.3 | **213.7** |
+| 4 users, prose | 167.1, 203.0 | **213.9** |
+
+Raw: [before](results/bench-before-drafter-fix-20261225.jsonl), [after](results/bench-drafter-fix-20261225.jsonl). I ran into this while building a training copy of the drafter, then found that **[gitbisector](https://github.com/gitbisector) had already found and fixed it in vLLM** ([#75718](https://github.com/vllm-project/vllm/pull/75718), merged 22 December). The fork this recipe builds from doesn't have the fix yet, so [`patches/drafter-shortcut.diff`](patches/drafter-shortcut.diff) adds it.
 
 The next step of a ~16K-token agent chat, with about 1,200 new tokens, starts in about 0.45 s, because only the new part is read.
 
@@ -116,6 +130,7 @@ The rest are at the top of [`start.sh`](start.sh).
 - **[detectivevoke](https://huggingface.co/detectivevoke/Mistral-5-Nano-Concise)** for the Concise training that makes Lean think less.
 - **[Mistral AI](https://mistral.ai)**, with NVIDIA, for Mistral 5 Nano and the [vLLM fork](https://github.com/mistral/Mistral5-NemoChonk-Preview).
 - **[0x666c6f](https://github.com/0x666c6f/Mistral5-NemoChonk-Preview)** for the GDP kernels, parser cache and adaptive expert count.
+- **[gitbisector](https://github.com/gitbisector)** for finding the drafter bug first and [fixing it in vLLM](https://github.com/vllm-project/vllm/pull/75718).
 - [vLLM](https://github.com/vllm-project/vllm), [FlashInfer](https://github.com/flashinfer-ai/flashinfer), [flash-linear-attention](https://github.com/fla-org/flash-linear-attention) and [Triton](https://github.com/triton-lang/triton).
 - Claude, which I built and tested this with.
 
