@@ -1,4 +1,4 @@
-# Mistral 5 Nano Lean on One DGX Spark: ~58% fewer tokens, ~89 tok/s single, ~207 tok/s at 4
+# Mistral 5 Nano Lean on One DGX Spark: ~60% fewer tokens, ~89 tok/s single, ~207 tok/s at 4
 
 Mistral 5 Nano is a strong model that thinks for a long time before it answers. **Mistral 5 Nano Lean gives the same kind of answers with much less thinking**, so jobs finish sooner at the same tok/s. This is the recipe I run every day on one NVIDIA DGX Spark (GB10), with the full 1M-token context, vision, tool calling and 4 users.
 
@@ -14,13 +14,13 @@ Same questions at temperature 0 with `reasoning_effort: high`, one run each on m
 
 | | Original | Lean | Tokens used |
 | --- | ---: | ---: | ---: |
-| HumanEval (164 coding tasks) | 159 right, 218,771 tokens | 156 right, 90,268 tokens | **−59%** |
-| GSM8K (60 maths questions) | 59 right, 16,027 tokens | 59 right, 6,687 tokens | **−58%** |
-| Tool calls (64) | not run | 64 right, 2,073 tokens | |
+| HumanEval (164 coding tasks) | 159 right, 218,771 tokens | **160 right**, 79,339 tokens | **−64%** |
+| GSM8K (60 maths questions) | 59 right, 16,027 tokens | 59 right, 6,706 tokens | **−58%** |
+| Tool calls (64) | not run | 64 right, 2,054 tokens | |
 
-**Don't be fooled by the tok/s number.** Lean writes at about the same tok/s as the original, but it needs about 58% fewer tokens to finish. In these tests that works out to **answers about 2.4 times sooner** (writing time only, worked out from the token counts; reading the prompt takes the same time).
+**Don't be fooled by the tok/s number.** Lean writes at about the same tok/s as the original, but it needs about 60% fewer tokens to finish. In these tests that works out to **answers about 2.4 times sooner on maths and 2.8 times on coding** (writing time only, worked out from the token counts; reading the prompt takes the same time).
 
-**The trade-off:** Lean got 3 fewer coding tasks right. That could be chance on a test this size, but it could also be a small real loss on hard code. If you need every last bit of accuracy, use the original. Raw results: [`results/thinking-20261225.jsonl`](results/thinking-20261225.jsonl).
+**Quality looks level with the original in these tests.** One extra coding task right is well within chance, so I wouldn't call it better. These Lean scores are from after the 25 December engine fix. Before it, Lean got 156 coding tasks right with 90,268 tokens. The original ran before the fix and might gain a little from it too. I haven't compared the two on harder tests. Raw results: [after the fix](results/thinking-20261225-fixed.jsonl), [before it, with the original](results/thinking-20261225.jsonl).
 
 **Why 75% and not 100%?** At full strength it thinks even less, but it got careless on longer coding jobs. On my 9 multi-step coding jobs with hidden checks, two runs each:
 
@@ -54,7 +54,7 @@ Cold prompts, one user, medians of 3:
 Decode speed didn't change: 89.6 / 90.0 for one user and 205.5 / 200.1 for 4 users, medians of 3 ([raw](results/bench-prompt-reading-20261225.jsonl)).
 
 - **The bug.** With `TOPK=adaptive`, some tokens use fewer than 10 experts. My patch pointed each unused slot at the token's top expert with weight zero, which should have added nothing. When I compared the outputs, it had changed up to about 4% of a prompt's tokens in some layers. Unused slots are now left out completely. In the layers I checked, the new output is as close or closer to my more exact decode kernel.
-- **Quality.** I found this after the quality tests above, so those ran with the bug. I haven't rerun them.
+- **Quality.** I reran the same tests after the fix: coding went from 156 to 160 of 164, and maths and tool calls stayed the same. That's one run each, so part of it could be luck.
 - **Faster router.** The fork doesn't recognise the Spark's chip here and picks a slow FP32 routine. Prompts now use the tensor cores.
 - **Less rebuilding.** 14 of the 28 expert layers keep their prompt-ready weights in memory (`KEEP_ROWS=14`). This costs about 2M tokens of chat cache.
 
