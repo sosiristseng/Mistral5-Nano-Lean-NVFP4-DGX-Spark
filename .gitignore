@@ -1,0 +1,5 @@
+engine/
+*.log
+build.pid
+__pycache__/
+state/

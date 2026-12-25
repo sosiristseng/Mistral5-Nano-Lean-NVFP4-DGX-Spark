@@ -1,0 +1,101 @@
+# Mistral 5 Nano Lean on One DGX Spark: ~58% fewer tokens, ~89 tok/s single, ~207 tok/s at 4
+
+Mistral 5 Nano is a strong model that thinks for a long time before it answers. **Mistral 5 Nano Lean gives the same kind of answers with much less thinking**, so jobs finish sooner at the same tok/s. This is the recipe I run every day on one NVIDIA DGX Spark (GB10), with the full 1M-token context, vision, tool calling and 4 users.
+
+Weights: [sojufx/NemoChonk-Nano-95B-A7B-Lean-NVFP4](https://huggingface.co/sojufx/NemoChonk-Nano-95B-A7B-Lean-NVFP4)
+
+**The shorter thinking comes from [detectivevoke's Mistral-5-Nano-Concise](https://huggingface.co/detectivevoke/Mistral-5-Nano-Concise).** They did the training. I blended it in at 75% strength, put it into my NVFP4 build and made it fast on the Spark.
+
+## Less thinking
+
+Same questions, same server settings (temperature 0, `reasoning_effort: high`), one run each:
+
+| | Original | Lean | Tokens used |
+| --- | ---: | ---: | ---: |
+| HumanEval (164 coding tasks) | 159 right, 218,771 tokens | 156 right, 90,268 tokens | **−59%** |
+| GSM8K (60 maths questions) | 59 right, 16,027 tokens | 59 right, 6,687 tokens | **−58%** |
+| Tool calls (64) | not run | 64 right, 2,073 tokens | |
+
+**The trade-off:** Lean got 3 fewer coding tasks right. That could be chance on a test this size, but it could also be a small real loss on hard code. If you need every last bit of accuracy, use the original. Raw results: [`results/thinking-20261225.jsonl`](results/thinking-20261225.jsonl).
+
+**Why 75% and not 100%?** At full strength it thinks even less, but it got careless on longer coding jobs. On my 9 multi-step coding jobs with hidden checks, two runs each:
+
+| Strength | Jobs fully right | Tokens |
+| --- | ---: | ---: |
+| 100% | 16 / 18 | 191K |
+| **75% (this release)** | **18 / 18** | 231K |
+
+I haven't run the original model on those jobs.
+
+## Speed
+
+Decode tok/s on one DGX Spark, 512 output tokens, temperature 0:
+
+| | Code | Prose |
+| --- | ---: | ---: |
+| One user | 88.1 | 89.2 |
+| 4 users, total | 209.3 | 205.1 |
+
+One run on 25 December 2026 ([raw](results/bench-20261225.jsonl)). Medians from runs the night before were 89.1 / 90.5 and 209.6 / 200.7. For one user, the first token arrives in about 0.16 s on a short prompt.
+
+The next step of a ~16K-token agent chat, with about 1,200 new tokens, starts in about 0.45 s, because only the new part is read.
+
+## Install
+
+You need a DGX Spark with Docker and the NVIDIA runtime, about 70 GB for the weights and about 50 GB for the image.
+
+```bash
+git clone https://github.com/sojufx/Mistral5-Nano-Lean-NVFP4-DGX-Spark.git
+cd Mistral5-Nano-Lean-NVFP4-DGX-Spark
+hf download sojufx/NemoChonk-Nano-95B-A7B-Lean-NVFP4 --local-dir ~/models/NemoChonk-Nano-95B-A7B-Lean-NVFP4
+./build.sh      # builds the image from public sources (~20-30 min)
+./start.sh      # port 8000 on localhost, model name "nemochonk"
+```
+
+The first start takes about 5–10 minutes. Check it with `NANO_URL=http://127.0.0.1:8000 python3 eval/checks.py smoke`.
+
+**Already running my [Mistral 5 Nano recipe](https://github.com/sojufx/Mistral5-NemoChonk-Nano-NVFP4-DGX-Spark)?** The engine is the same. You still need to run `./build.sh` here once, because the drafter's word list is new; most of it comes from Docker's cache.
+
+I assembled this repo from the setup I run in production. I haven't yet built it from an empty machine, so please open an issue if a step fails.
+
+## What's different from my first Mistral recipe
+
+- **Lean weights.**
+- **Long chats resume properly.** The engine now keeps resume points inside a chat, not only at the end of a prompt (`CHAT_CACHE=1`). The next agent step went from 0.56 s to 0.45 s. Changing the tools or the system prompt still means a full re-read.
+- **A drafter word list that fits Lean.** Lean uses slightly different words, and the old 32K list missed 9% of them. The new one has 49,280. The main model still checks every word, so the output doesn't change.
+- **More free memory.** `MEMORY` is 0.75 instead of 0.83. That still leaves about 4.7M tokens of chat cache.
+
+Everything else is the same engine: my sparse 4-bit expert kernel, an NVFP4 trunk, an 8-bit head with a 2-bit screen, and MTP depth 1. The [first recipe](https://github.com/sojufx/Mistral5-NemoChonk-Nano-NVFP4-DGX-Spark) explains each part, with speed and quality tables.
+
+## Settings
+
+| Variable | Default | |
+| --- | --- | --- |
+| `CHAT_CACHE` | `1` | resume points inside long chats, `0` = engine default |
+| `MEMORY` | `0.75` | share of the Spark's memory for the engine |
+| `CONTEXT` | `1048576` | longest prompt plus answer |
+| `SEQS` | `4` | users at the same time |
+| `DRAFT_VOCAB` | `1` | 49K-word drafter list, `0` = full vocabulary |
+| `MTP` | `1` | words guessed ahead; 1 is fastest on the Spark |
+| `TOPK` | `adaptive` | 6–10 experts per token, `full` = always 10 |
+| `TRUNK` | `nvfp4` | `mixed` or `fp8` = closer to the original, slower |
+| `PORT` / `NAME` / `MODEL_DIR` / `IMAGE` | | |
+
+The rest are at the top of [`start.sh`](start.sh).
+
+## Good to know
+
+- `reasoning_effort` accepts `low`, `high` and `max`. Thinking can't be switched off completely.
+- Mistral recommends `temperature 1.0`, `top_p 1.0`, `min_p 0.005`. My thinking and quality tests ran at temperature 0.
+- If your agent sends old thinking back with each message, strip `reasoning` and `reasoning_content` first. It bloats the prompt and caused loops for me.
+- It's a preview model on a young engine. The longest prompt I've tested is about 60K tokens.
+
+## Credits
+
+- **[detectivevoke](https://huggingface.co/detectivevoke/Mistral-5-Nano-Concise)** for the Concise training that makes Lean think less.
+- **[Mistral AI](https://mistral.ai)**, with NVIDIA, for Mistral 5 Nano and the [vLLM fork](https://github.com/mistral/Mistral5-NemoChonk-Preview).
+- **[0x666c6f](https://github.com/0x666c6f/Mistral5-NemoChonk-Preview)** for the GDP kernels, parser cache and adaptive expert count.
+- [vLLM](https://github.com/vllm-project/vllm), [FlashInfer](https://github.com/flashinfer-ai/flashinfer), [flash-linear-attention](https://github.com/fla-org/flash-linear-attention) and [Triton](https://github.com/triton-lang/triton).
+- Claude, which I built and tested this with.
+
+My patches and scripts are Apache-2.0 ([`LICENSE`](LICENSE)); third-party notices are in [`NOTICE`](NOTICE). The weights are under the Mistral 5 Ecosystem Open-Weight License. "Model as a Service" businesses, and companies with more than $1B in revenue, need a separate agreement with Mistral.
