@@ -1,4 +1,4 @@
-# Mistral 5 Nano Lean on One DGX Spark: ~60% fewer tokens, ~95 tok/s single, ~214 tok/s at 4
+# Mistral 5 Nano Lean on One DGX Spark: ~60% fewer tokens, ~100 tok/s single, ~222 tok/s at 4
 
 Mistral 5 Nano is a strong model that thinks for a long time before it answers. **Mistral 5 Nano Lean gives the same kind of answers with much less thinking**, so jobs finish sooner at the same tok/s. This is the recipe I run every day on one NVIDIA DGX Spark (GB10), with the full 1M-token context, vision, tool calling and 4 users.
 
@@ -6,7 +6,7 @@ Weights: [sojufx/NemoChonk-Nano-95B-A7B-Lean-NVFP4](https://huggingface.co/sojuf
 
 **The shorter thinking comes from [detectivevoke's Mistral-5-Nano-Concise](https://huggingface.co/detectivevoke/Mistral-5-Nano-Concise).** They did the training. I blended it in at 75% strength, put it into my NVFP4 build and made it fast on the Spark.
 
-> **Update, 25 December 2026: please pull and run `./build.sh` again.** Two bugs are fixed: one slightly garbled prompts ([details](#prompt-reading)), and one made the drafter guess worse ([details](#drafter-fix)). It now writes about 3–5% faster and reads prompts about 9% faster. The weights haven't changed, so there's nothing to download again.
+> **Update, 26 December 2026: please pull and run `./build.sh` again.** Writing is another 2–3% faster ([details](#faster-expert-router)). If you built this before 25 December, two bugs are fixed too: one slightly garbled prompts ([details](#prompt-reading)), and one made the drafter guess worse ([details](#drafter-fix)). Those fixes made it write about 3–5% faster and read prompts about 9% faster. The weights haven't changed, so there's nothing to download again.
 
 ## Less thinking
 
@@ -37,10 +37,10 @@ Decode tok/s on one DGX Spark, 512 output tokens, temperature 0:
 
 | | Code | Prose |
 | --- | ---: | ---: |
-| One user | **95.8** | **93.9** |
-| 4 users, total | **213.7** | **213.9** |
+| One user | **98.9** | **99.4** |
+| 4 users, total | **222.7** | **221.6** |
 
-Medians of 3 runs on 25 December 2026, with both fixes ([raw](results/bench-drafter-fix-20261225.jsonl)). For one user, the first token arrives in about 0.16 s on a short prompt.
+Averages of 6 runs on 26 December 2026 ([raw](results/bench-router-20261226.jsonl)). Single runs vary: 92–102 for one user and 213–230 for 4. My server was also running a retrained drafter that isn't in this recipe; when I tested it on its own, it didn't change the speed measurably. For one user, the first token arrives in about 0.16 s on a short prompt.
 
 ### Prompt reading
 
@@ -71,6 +71,19 @@ The built-in drafter guesses the next token and the main model checks it. In Mis
 | 4 users, prose | 167.1, 203.0 | **213.9** |
 
 Raw: [before](results/bench-before-drafter-fix-20261225.jsonl), [after](results/bench-drafter-fix-20261225.jsonl). I ran into this while building a training copy of the drafter, then found that **[gitbisector](https://github.com/gitbisector) had already found and fixed it in vLLM** ([#75718](https://github.com/vllm-project/vllm/pull/75718), merged 22 December). The fork this recipe builds from doesn't have the fix yet, so [`patches/drafter-shortcut.diff`](patches/drafter-shortcut.diff) adds it.
+
+### Faster expert router
+
+For every token, a small router picks the experts. The fork doesn't recognise the Spark's chip and used a slow FP32 routine for it. Prompts moved to a faster one on 25 December, and now written tokens use one too ([`patches/decode-router.diff`](patches/decode-router.diff)).
+
+| Time per decode step | Before | After |
+| --- | ---: | ---: |
+| One user | 17.9 ms | **17.4 ms** |
+| 4 users | 35.1 ms | **34.3 ms** |
+
+I restarted the server for each version (before, after, before, after) and took 8 readings each time. For one user, all 16 new readings beat all 16 old ones. With 4 users the readings overlap, so treat that gain as approximate. This timing is a better guide than tok/s, which also moves with how well the drafter guesses. The tok/s averages went up by 3–5% ([before](results/bench-before-router-20261226.jsonl)), and part of that is probably luck.
+
+The new routine rounds a little differently, so long answers can come out worded differently. I haven't rerun the quality tests since this change.
 
 The next step of a ~16K-token agent chat, with about 1,200 new tokens, starts in about 0.45 s, because only the new part is read.
 

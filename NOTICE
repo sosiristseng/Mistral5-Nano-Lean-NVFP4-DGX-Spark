@@ -8,7 +8,7 @@ quantized at load time, remain under that license.
 The Lean weights this recipe serves include 75% of the fine-tuning change from detectivevoke/Mistral-5-Nano-Concise v2
 (https://huggingface.co/detectivevoke/Mistral-5-Nano-Concise), released under the same Mistral license.
 
-patches/nemochonk-sm121.diff, patches/sparse-experts.diff, patches/expert-overlap.diff and patches/prompt-reading.diff modify Mistral's vLLM fork (https://github.com/mistral/Mistral5-NemoChonk-Preview,
+patches/nemochonk-sm121.diff, patches/sparse-experts.diff, patches/expert-overlap.diff, patches/prompt-reading.diff and patches/decode-router.diff modify Mistral's vLLM fork (https://github.com/mistral/Mistral5-NemoChonk-Preview,
 commit 16916ca8d880553d3fa46e40715654c1b6d2f2c3), Apache-2.0, which is based on vLLM (https://github.com/vllm-project/vllm),
 Apache-2.0. scripts/patch-flashinfer.py modifies FlashInfer 0.7.6.post1 (https://github.com/flashinfer-ai/flashinfer),
 Apache-2.0, at image build time.
