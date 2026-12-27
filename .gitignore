@@ -3,3 +3,5 @@ engine/
 build.pid
 __pycache__/
 state/
+models/
+.env

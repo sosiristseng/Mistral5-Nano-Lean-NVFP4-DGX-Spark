@@ -1,5 +1,7 @@
 # Mistral 5 Nano Lean on One DGX Spark: ~60% fewer tokens, ~100 tok/s single, ~222 tok/s at 4
 
+> **Experimental Fork:** This repository is an experimental fork of [sojufx/Mistral5-Nano-Lean-NVFP4-DGX-Spark](https://github.com/sojufx/Mistral5-Nano-Lean-NVFP4-DGX-Spark) exploring a standalone, SGLang-free multi-stage vLLM Docker image on CUDA 13.2.1 runtime (**72.3 GB → 20.1 GB**) with a Docker Compose workflow and persistent JIT/compute caches. See **[`COMPOSE.md`](COMPOSE.md)** for full details, setup instructions, and benchmark results.
+
 Mistral 5 Nano is a strong model that thinks for a long time before it answers. **Mistral 5 Nano Lean gives the same kind of answers with much less thinking**, so jobs finish sooner at the same tok/s. This is the recipe I run every day on one NVIDIA DGX Spark (GB10), with the full 1M-token context, vision, tool calling and 4 users.
 
 Weights: [sojufx/NemoChonk-Nano-95B-A7B-Lean-NVFP4](https://huggingface.co/sojufx/NemoChonk-Nano-95B-A7B-Lean-NVFP4)

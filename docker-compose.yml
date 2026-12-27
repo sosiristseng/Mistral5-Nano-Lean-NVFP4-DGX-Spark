@@ -1,0 +1,87 @@
+# One-line build, model download, 2-bit head screen generation, and start:
+#   docker compose up -d
+#
+# Customize via .env (see .env.example) or inline environment variables, e.g.:
+#   CONTEXT=131072 SEQS=2 PORT=8000 docker compose up -d
+
+services:
+  model-download:
+    image: ${DOWNLOADER_IMAGE:-python:3.12-slim}
+    container_name: ${NAME:-nemochonk-lean}-download
+    restart: "no"
+    environment:
+      HF_MODEL_REPO: ${HF_MODEL_REPO:-sojufx/NemoChonk-Nano-95B-A7B-Lean-NVFP4}
+      HF_TOKEN: ${HF_TOKEN:-}
+      SKIP_DOWNLOAD: ${SKIP_DOWNLOAD:-0}
+      FORCE_DOWNLOAD: ${FORCE_DOWNLOAD:-0}
+    volumes:
+      - ${MODEL_DIR:-./models/NemoChonk-Nano-95B-A7B-Lean-NVFP4}:/model
+      - ./compose-script:/compose-script:ro
+    entrypoint: ["python", "/compose-script/download-model.py"]
+
+  nemochonk:
+    image: ${IMAGE:-nemochonk-spark:nvfp4-vllm}
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        BASE_IMAGE: ${BASE_IMAGE:-nvidia/cuda:13.2.1-cudnn-devel-ubuntu24.04}
+        RUNTIME_IMAGE: ${RUNTIME_IMAGE:-nvidia/cuda:13.2.1-cudnn-runtime-ubuntu24.04}
+        MAX_JOBS: ${MAX_JOBS:-2}
+        RUNTIME_MAX_JOBS: ${RUNTIME_MAX_JOBS:-2}
+    container_name: ${NAME:-nemochonk-lean}
+    restart: unless-stopped
+    depends_on:
+      model-download:
+        condition: service_completed_successfully
+    ipc: host
+    oom_score_adj: 900
+    ports:
+      - "${BIND_HOST:-127.0.0.1}:${PORT:-8000}:8000"
+    volumes:
+      - ${MODEL_DIR:-./models/NemoChonk-Nano-95B-A7B-Lean-NVFP4}:/model:ro
+      - ${STATE_DIR:-./state}:/state
+      - ${STATE_DIR:-./state}/flashinfer:/root/.cache/flashinfer
+      - ${STATE_DIR:-./state}/nv-compute-cache:/root/.nv/ComputeCache
+      - ${STATE_DIR:-./state}/triton:/root/.triton
+      - ${STATE_DIR:-./state}/dj:/root/.dj
+      - ./compose-script:/compose-script:ro
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    environment:
+      PYTORCH_CUDA_ALLOC_CONF: expandable_segments:True
+      SERVED_MODEL_NAME: ${SERVED_MODEL_NAME:-nemochonk}
+      CONTEXT: ${CONTEXT:-1048576}
+      SEQS: ${SEQS:-4}
+      MEMORY: ${MEMORY:-0.75}
+      PREFILL_CHUNK: ${PREFILL_CHUNK:-8192}
+      KEEP_ROWS: ${KEEP_ROWS:-14}
+      TRUNK: ${TRUNK:-nvfp4}
+      SPARSE_EXPERTS: ${SPARSE_EXPERTS:-1}
+      OVERLAP: ${OVERLAP:-1}
+      FP8_HEAD: ${FP8_HEAD:-1}
+      Q2_HEAD: ${Q2_HEAD:-1}
+      Q2_MARGIN: ${Q2_MARGIN:-10}
+      B12X: ${B12X:-1}
+      MTP: ${MTP:-1}
+      DRAFT_VOCAB: ${DRAFT_VOCAB:-1}
+      DRAFT_SAMPLING: ${DRAFT_SAMPLING:-probabilistic}
+      AUTOTUNE: ${AUTOTUNE:-1}
+      GDP_FAST: ${GDP_FAST:-1}
+      TOPK: ${TOPK:-adaptive}
+      CHAT_CACHE: ${CHAT_CACHE:-1}
+      EXTRA_ARGS: ${EXTRA_ARGS:-}
+      MAX_JOBS: ${RUNTIME_MAX_JOBS:-2}
+      NEMO_CALIBRATE: "0"
+    entrypoint: ["/compose-script/entrypoint.sh"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 900s
